@@ -5,6 +5,7 @@ import '../services/push_inbox.dart';
 import '../services/push_service.dart';
 import '../widgets/push_inbox_button.dart';
 import 'athlete_create_meet_screen.dart';
+import 'athlete_edit_meet_results_screen.dart';
 import 'athlete_workout_screen.dart';
 
 class AthleteDashboardScreen extends StatefulWidget {
@@ -108,6 +109,26 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
             content: Text('Custom meet created and sent to your coach.'),
           ),
         );
+      }
+    }
+  }
+
+  Future<void> _openEditMeetResults(Map<String, dynamic> meet) async {
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AthleteEditMeetResultsScreen(
+          meet: meet,
+          teamEvents: _list(_data?['events']),
+        ),
+      ),
+    );
+
+    if (updated == true && mounted) {
+      await _loadDashboard();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Meet results updated.')));
       }
     }
   }
@@ -493,6 +514,12 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
                     title,
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Update results',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _openEditMeetResults(meet),
+                  icon: const Icon(Icons.edit_outlined, size: 20),
                 ),
                 if (pending)
                   Container(

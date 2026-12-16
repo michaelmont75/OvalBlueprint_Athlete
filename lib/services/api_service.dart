@@ -121,6 +121,38 @@ class ApiService {
     }
   }
 
+  Future<ApiResult<Map<String, dynamic>>> updateMeetResults({
+    required int meetId,
+    required List<Map<String, dynamic>> events,
+  }) async {
+    try {
+      final response = await _client.put(
+        Uri.parse('${ApiConfig.baseUrl}/athlete/meets/$meetId'),
+        headers: await _headers(),
+        body: jsonEncode({'events': events}),
+      );
+
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        if (body is Map) {
+          return ApiResult.success(
+            Map<String, dynamic>.from(body),
+            response.statusCode,
+          );
+        }
+        return ApiResult.failure('Invalid meet response', response.statusCode);
+      }
+
+      await _handleUnauthorized(response.statusCode);
+      return ApiResult.failure(
+        _extractError(response.body) ?? 'Failed to update meet results',
+        response.statusCode,
+      );
+    } catch (e) {
+      return ApiResult.failure(_networkError(e), 0);
+    }
+  }
+
   Future<ApiResult<Map<String, dynamic>>> createMeet({
     required String title,
     required String date,
