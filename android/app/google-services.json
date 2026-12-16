@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "603428884361",
+    "project_id": "ovalblueprint-e7693",
+    "storage_bucket": "ovalblueprint-e7693.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:603428884361:android:6f44609238d76dae715b58",
+        "android_client_info": {
+          "package_name": "com.ovalblueprint.ob_athlete"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAOVIbDwN0XK5Bfs-HExmBC6lmNGvQeQag"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

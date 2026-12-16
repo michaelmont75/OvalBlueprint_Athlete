@@ -4,6 +4,20 @@ import 'package:flutter/foundation.dart';
 
 import 'api_service.dart';
 
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp();
+  } catch (error) {
+    debugPrint('Background push: Firebase not initialized. $error');
+  }
+
+  debugPrint(
+    'Background push received: ${message.messageId} '
+    '${message.notification?.title} ${message.notification?.body}',
+  );
+}
+
 class PushService {
   PushService({ApiService? apiService})
       : _apiService = apiService ?? ApiService();
