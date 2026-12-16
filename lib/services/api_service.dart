@@ -29,8 +29,8 @@ class ApiResult<T> {
 
 class ApiService {
   ApiService({http.Client? client, AuthService? authService})
-      : _client = client ?? http.Client(),
-        _authService = authService ?? AuthService();
+    : _client = client ?? http.Client(),
+      _authService = authService ?? AuthService();
 
   final http.Client _client;
   final AuthService _authService;
@@ -64,7 +64,9 @@ class ApiService {
         final user = body['user'];
         if (token == null || user is! Map) {
           return ApiResult.failure(
-              'Invalid login response', response.statusCode);
+            'Invalid login response',
+            response.statusCode,
+          );
         }
         await _authService.saveSession(token, {
           ...Map<String, dynamic>.from(user),
@@ -86,6 +88,76 @@ class ApiService {
 
   Future<ApiResult<Map<String, dynamic>>> getCurrentAthlete() async {
     return _getJson('/athlete/auth/user', 'Failed to validate session');
+  }
+
+  Future<ApiResult<List<Map<String, dynamic>>>> getMeets() async {
+    try {
+      final response = await _client.get(
+        Uri.parse('${ApiConfig.baseUrl}/athlete/meets'),
+        headers: await _headers(),
+      );
+
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        if (body is List) {
+          return ApiResult.success(
+            body
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList(),
+            response.statusCode,
+          );
+        }
+        return ApiResult.failure('Invalid meets response', response.statusCode);
+      }
+
+      await _handleUnauthorized(response.statusCode);
+      return ApiResult.failure(
+        _extractError(response.body) ?? 'Failed to load meets',
+        response.statusCode,
+      );
+    } catch (e) {
+      return ApiResult.failure(_networkError(e), 0);
+    }
+  }
+
+  Future<ApiResult<Map<String, dynamic>>> createMeet({
+    required String title,
+    required String date,
+    String? venue,
+    required List<Map<String, dynamic>> events,
+  }) async {
+    try {
+      final response = await _client.post(
+        Uri.parse('${ApiConfig.baseUrl}/athlete/meets'),
+        headers: await _headers(),
+        body: jsonEncode({
+          'title': title,
+          'date': date,
+          if (venue != null && venue.isNotEmpty) 'venue': venue,
+          'events': events,
+        }),
+      );
+
+      if (response.statusCode == 201) {
+        final body = jsonDecode(response.body);
+        if (body is Map) {
+          return ApiResult.success(
+            Map<String, dynamic>.from(body),
+            response.statusCode,
+          );
+        }
+        return ApiResult.failure('Invalid meet response', response.statusCode);
+      }
+
+      await _handleUnauthorized(response.statusCode);
+      return ApiResult.failure(
+        _extractError(response.body) ?? 'Failed to create meet',
+        response.statusCode,
+      );
+    } catch (e) {
+      return ApiResult.failure(_networkError(e), 0);
+    }
   }
 
   Future<ApiResult<void>> registerDevice(String token, String platform) async {

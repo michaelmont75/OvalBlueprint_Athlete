@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../services/push_inbox.dart';
 import '../services/push_service.dart';
 import '../widgets/push_inbox_button.dart';
+import 'athlete_create_meet_screen.dart';
 import 'athlete_workout_screen.dart';
 
 class AthleteDashboardScreen extends StatefulWidget {
@@ -91,6 +92,26 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     return workouts.isEmpty ? null : workouts.first;
   }
 
+  Future<void> _openCreateMeet() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            AthleteCreateMeetScreen(events: _list(_data?['events'])),
+      ),
+    );
+
+    if (created == true && mounted) {
+      await _loadDashboard();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Custom meet created and sent to your coach.'),
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _loadDashboard() async {
     setState(() {
       _isLoading = true;
@@ -149,6 +170,7 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     final pbs = _list(_data?['personalBests']);
     final results = _list(_data?['results']);
     final plans = _list(_data?['plans']);
+    final meets = _list(_data?['meets']);
 
     final first = _text(athlete['firstName']);
     final last = _text(athlete['lastName']);
@@ -202,6 +224,19 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
           plans.isEmpty
               ? [_emptyText('No workouts assigned yet.')]
               : plans.map((plan) => _planCard(context, plan)).toList(),
+        ),
+        const SizedBox(height: 16),
+        _section(
+          context,
+          'Track Meets',
+          meets.isEmpty
+              ? [_emptyText('No track meets yet. Create one to get started.')]
+              : meets.map((meet) => _meetCard(context, meet)).toList(),
+          action: TextButton.icon(
+            onPressed: _openCreateMeet,
+            icon: const Icon(Icons.add),
+            label: const Text('Create Meet'),
+          ),
         ),
         const SizedBox(height: 16),
         _section(
@@ -272,7 +307,12 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     );
   }
 
-  Widget _section(BuildContext context, String title, List<Widget> children) {
+  Widget _section(
+    BuildContext context,
+    String title,
+    List<Widget> children, {
+    Widget? action,
+  }) {
     final theme = Theme.of(context);
     return Container(
       decoration: BoxDecoration(
@@ -283,11 +323,18 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              ?action,
+            ],
           ),
           const SizedBox(height: 12),
           ...children,
@@ -380,6 +427,105 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _meetCard(BuildContext context, Map<String, dynamic> meet) {
+    final theme = Theme.of(context);
+    final events = _list(meet['events']);
+    final results = _list(meet['results']);
+    final resultByEvent = <String, Map<String, dynamic>>{};
+    for (final result in results) {
+      final eventId = _text(result['eventId']);
+      if (eventId.isNotEmpty) {
+        resultByEvent[eventId] = result;
+      }
+    }
+    final title = _text(meet['title'], fallback: 'Meet');
+    final date = _text(meet['date']);
+    final venue = _text(meet['venue']);
+    final pending = meet['isPending'] == true;
+
+    final lines = <Widget>[];
+    for (final event in events) {
+      final eventId = _text(event['id']);
+      final result = resultByEvent[eventId];
+      lines.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _text(event['name'], fallback: 'Event'),
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+              Text(
+                result == null ? '—' : _resultValue(result),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (lines.isEmpty) {
+      lines.add(_emptyText('No events listed for this meet.'));
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          border: Border.all(color: theme.dividerColor.withAlpha(80)),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                if (pending)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade100,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Pending coach',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.amber.shade900,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if ([date, venue].where((part) => part.isNotEmpty).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  [date, venue].where((part) => part.isNotEmpty).join(' • '),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            const SizedBox(height: 6),
+            ...lines,
+          ],
+        ),
       ),
     );
   }
