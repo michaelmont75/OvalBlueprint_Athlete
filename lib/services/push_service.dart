@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
 import 'api_service.dart';
+import 'push_inbox.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -16,17 +17,46 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     'Background push received: ${message.messageId} '
     '${message.notification?.title} ${message.notification?.body}',
   );
+
+  await _storeWorkoutPush(message);
+}
+
+Future<void> _storeWorkoutPush(RemoteMessage message) async {
+  final inbox = PushInbox.instance;
+  await inbox.load();
+  await inbox.add(_entryFor(message));
+}
+
+PushWorkoutEntry _entryFor(RemoteMessage message) {
+  final data = message.data;
+  final workoutId = int.tryParse(data['workoutId'] ?? '');
+  final planId = int.tryParse(data['planId'] ?? '');
+
+  return PushWorkoutEntry(
+    id:
+        message.messageId ??
+        '${message.sentTime ?? DateTime.now().microsecondsSinceEpoch}',
+    title: message.notification?.title ?? 'New workout',
+    body: message.notification?.body ?? '',
+    receivedAt: message.sentTime ?? DateTime.now(),
+    planId: planId,
+    workoutIds: workoutId == null || workoutId == 0 ? const [] : [workoutId],
+    seen: false,
+  );
 }
 
 class PushService {
   PushService({ApiService? apiService})
-      : _apiService = apiService ?? ApiService();
+    : _apiService = apiService ?? ApiService();
 
   final ApiService _apiService;
 
   Future<void> initialize({
     void Function(Map<String, dynamic> data)? onNotificationTap,
   }) async {
+    final inbox = PushInbox.instance;
+    await inbox.load();
+
     try {
       await Firebase.initializeApp();
     } catch (error) {
@@ -37,11 +67,7 @@ class PushService {
     try {
       final messaging = FirebaseMessaging.instance;
 
-      await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
+      await messaging.requestPermission(alert: true, badge: true, sound: true);
 
       await messaging.register();
       final fcmToken = await messaging.onRegistered.first.timeout(
@@ -54,18 +80,21 @@ class PushService {
 
       messaging.onRegistered.listen(_register);
 
-      FirebaseMessaging.onMessage.listen((message) {
+      FirebaseMessaging.onMessage.listen((message) async {
         debugPrint(
           'Push received: ${message.notification?.title} ${message.notification?.body}',
         );
+        await inbox.add(_entryFor(message));
       });
 
-      FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      FirebaseMessaging.onMessageOpenedApp.listen((message) async {
+        await inbox.add(_entryFor(message).copyWith(seen: true));
         onNotificationTap?.call(message.data);
       });
 
       final initial = await messaging.getInitialMessage();
       if (initial != null) {
+        await inbox.add(_entryFor(initial).copyWith(seen: true));
         onNotificationTap?.call(initial.data);
       }
     } catch (error) {
@@ -74,8 +103,9 @@ class PushService {
   }
 
   Future<void> _register(String token) async {
-    final platform =
-        defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
+    final platform = defaultTargetPlatform == TargetPlatform.iOS
+        ? 'ios'
+        : 'android';
     await _apiService.registerDevice(token, platform);
   }
 }
