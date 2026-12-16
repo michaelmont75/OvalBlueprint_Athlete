@@ -67,7 +67,12 @@ class PushService {
     try {
       final messaging = FirebaseMessaging.instance;
 
-      await messaging.requestPermission(alert: true, badge: true, sound: true);
+      final settings = await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      debugPrint('Notification permission: ${settings.authorizationStatus}');
 
       await messaging.register();
       final fcmToken = await messaging.onRegistered.first.timeout(
@@ -75,7 +80,14 @@ class PushService {
         onTimeout: () => '',
       );
       if (fcmToken.isNotEmpty) {
+        debugPrint(
+          'FCM token received (${fcmToken.length} chars); registering device.',
+        );
         await _register(fcmToken);
+      } else {
+        debugPrint(
+          'No FCM token (permission: ${settings.authorizationStatus}). Device not registered for push.',
+        );
       }
 
       messaging.onRegistered.listen(_register);
