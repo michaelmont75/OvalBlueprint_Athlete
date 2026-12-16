@@ -200,21 +200,24 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
         .map((event) => _text(event['name']))
         .where((event) => event.isNotEmpty)
         .toList();
+    final scholarshipBenchmark = _text(_data?['scholarshipBenchmark']);
+
+    final headerLine = [
+      _text(athlete['classification']),
+      if (_text(athlete['gradYear']).isNotEmpty)
+        'Class of ${_text(athlete['gradYear'])}',
+      scholarshipBenchmark,
+    ].where((part) => part.isNotEmpty).join(' • ');
+
+    final eventLine = eventNames.join(' · ');
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _heroCard(
-          context,
-          name.isEmpty ? 'Athlete' : name,
-          [
-            if (_text(athlete['classification']).isNotEmpty)
-              _text(athlete['classification']),
-            if (_text(athlete['gradYear']).isNotEmpty)
-              'Class of ${_text(athlete['gradYear'])}',
-            if (eventNames.isNotEmpty) eventNames.join(' · '),
-          ].where((line) => line.isNotEmpty).join(' • '),
-        ),
+        _heroCard(context, name.isEmpty ? 'Athlete' : name, [
+          headerLine,
+          eventLine,
+        ]),
         const SizedBox(height: 16),
         _section(
           context,
@@ -272,7 +275,7 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     );
   }
 
-  Widget _heroCard(BuildContext context, String name, String meta) {
+  Widget _heroCard(BuildContext context, String name, List<String> lines) {
     final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.all(20),
@@ -310,16 +313,19 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                if (meta.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      meta,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.white70,
+                ...lines
+                    .where((line) => line.isNotEmpty)
+                    .map(
+                      (line) => Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          line,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.white70,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
               ],
             ),
           ),
