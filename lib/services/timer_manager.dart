@@ -7,52 +7,76 @@ import 'package:flutter/services.dart';
 
 enum ActiveTimerPhase { ready, running, paused, resting, restPaused, finished }
 
-class TimerAssignment {
-  final String name;
-  final double? targetTime;
+/// One timed exercise in a workout session.
+class WorkoutExerciseTimer {
+  const WorkoutExerciseTimer({
+    required this.name,
+    required this.targetSeconds,
+    required this.sets,
+    required this.reps,
+    required this.restSeconds,
+  });
 
-  const TimerAssignment({required this.name, this.targetTime});
+  final String name;
+  final double targetSeconds;
+  final int sets;
+  final int reps;
+  final double restSeconds;
 }
 
+/// A running workout session: one clock at a time, flowing exercise -> set ->
+/// rep in order, with rest starting automatically between reps and sets.
 class ActiveTimer {
+  ActiveTimer({
+    required this.id,
+    required this.workoutName,
+    required this.exercises,
+  }) : phase = ActiveTimerPhase.ready,
+       readyTicks = 30 {
+    _loadExercise();
+  }
+
   final String id;
-  final String label;
   final String workoutName;
-  final String exerciseName;
-  final double seconds;
-  final double? restSeconds;
-  final List<TimerAssignment> assignments;
+  final List<WorkoutExerciseTimer> exercises;
+
+  int exerciseIndex = 0;
+  int currentSet = 1;
+  int currentRep = 1;
 
   ActiveTimerPhase phase;
   int readyTicks;
-  final int totalTicks;
-  int remainingTicks;
-  final int restTotalTicks;
-  int restRemainingTicks;
+  int totalTicks = 0;
+  int remainingTicks = 0;
+  int restTotalTicks = 0;
+  int restRemainingTicks = 0;
   int lastBeepSecond = 0;
   int restLastBeepSecond = 0;
 
-  ActiveTimer({
-    required this.id,
-    required this.label,
-    required this.workoutName,
-    required this.exerciseName,
-    required this.seconds,
-    required this.restSeconds,
-    required this.totalTicks,
-    required this.restTotalTicks,
-    this.assignments = const [],
-  })  : phase = ActiveTimerPhase.ready,
-        readyTicks = 30,
-        remainingTicks = totalTicks,
-        restRemainingTicks = restTotalTicks;
-
+  WorkoutExerciseTimer get exercise => exercises[exerciseIndex];
   double get remaining => remainingTicks / 10;
   double get restRemaining => restRemainingTicks / 10;
+  bool get isResting =>
+      phase == ActiveTimerPhase.resting || phase == ActiveTimerPhase.restPaused;
+  bool get isRunning =>
+      phase == ActiveTimerPhase.ready || phase == ActiveTimerPhase.running;
+  bool get isPaused =>
+      phase == ActiveTimerPhase.paused || phase == ActiveTimerPhase.restPaused;
   bool get isFinished => phase == ActiveTimerPhase.finished;
+
+  void _loadExercise() {
+    final current = exercise;
+    totalTicks = math.max(1, (current.targetSeconds * 10).round());
+    remainingTicks = totalTicks;
+    restTotalTicks = math.max(0, (current.restSeconds * 10).round());
+    restRemainingTicks = restTotalTicks;
+    lastBeepSecond = 0;
+    restLastBeepSecond = 0;
+  }
 }
 
-/// App-wide manager for concurrent work and rest countdown timers.
+/// App-wide manager for the active workout timer. Only one timer can run at a
+/// time; starting a workout replaces any previous timer.
 class TimerManager extends ChangeNotifier {
   TimerManager({this.onBeep, this.autoTick = true});
 
@@ -60,33 +84,34 @@ class TimerManager extends ChangeNotifier {
 
   final VoidCallback? onBeep;
   final bool autoTick;
-  final List<ActiveTimer> timers = [];
 
+  ActiveTimer? _timer;
   Timer? _ticker;
   AudioPlayer? _player;
   int _nextId = 1;
 
-  ActiveTimer start({
-    required String label,
+  ActiveTimer? get activeTimer => _timer;
+
+  List<ActiveTimer> get timers =>
+      _timer == null ? const [] : <ActiveTimer>[_timer!];
+
+  ActiveTimer? startWorkout({
     required String workoutName,
-    required String exerciseName,
-    required double seconds,
-    double? restSeconds,
-    List<TimerAssignment> assignments = const [],
+    required List<WorkoutExerciseTimer> exercises,
   }) {
+    if (exercises.isEmpty) {
+      return null;
+    }
+
+    clearAll(silent: true);
+
     final timer = ActiveTimer(
       id: 'timer-${_nextId++}',
-      label: label,
       workoutName: workoutName,
-      exerciseName: exerciseName,
-      seconds: seconds,
-      restSeconds: restSeconds,
-      assignments: assignments,
-      totalTicks: (seconds * 10).round(),
-      restTotalTicks: ((restSeconds ?? 0) * 10).round(),
+      exercises: List<WorkoutExerciseTimer>.unmodifiable(exercises),
     );
 
-    timers.add(timer);
+    _timer = timer;
     _beep();
     if (autoTick) {
       _ensureTicker();
@@ -96,13 +121,14 @@ class TimerManager extends ChangeNotifier {
     return timer;
   }
 
-  void pause(String id) {
-    final timer = _find(id);
-    if (timer == null) {
+  void pause([String? id]) {
+    final timer = _timer;
+    if (timer == null || (id != null && timer.id != id)) {
       return;
     }
 
-    if (timer.phase == ActiveTimerPhase.running) {
+    if (timer.phase == ActiveTimerPhase.running ||
+        timer.phase == ActiveTimerPhase.ready) {
       timer.phase = ActiveTimerPhase.paused;
     } else if (timer.phase == ActiveTimerPhase.resting) {
       timer.phase = ActiveTimerPhase.restPaused;
@@ -112,9 +138,9 @@ class TimerManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  void resume(String id) {
-    final timer = _find(id);
-    if (timer == null) {
+  void resume([String? id]) {
+    final timer = _timer;
+    if (timer == null || (id != null && timer.id != id)) {
       return;
     }
 
@@ -130,38 +156,44 @@ class TimerManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  void remove(String id) {
-    timers.removeWhere((timer) => timer.id == id);
-    _syncTicker();
+  void remove([String? id]) {
+    final timer = _timer;
+    if (timer == null || (id != null && timer.id != id)) {
+      return;
+    }
+
+    _timer = null;
+    _stopTicker();
     notifyListeners();
   }
 
   void clearFinished() {
-    timers.removeWhere((timer) => timer.isFinished);
-    notifyListeners();
+    if (_timer?.isFinished == true) {
+      _timer = null;
+      notifyListeners();
+    }
   }
 
-  /// Stop and remove every timer, for example on logout or session expiry.
-  void clearAll() {
+  /// Stop and remove the timer, for example on logout or session expiry.
+  void clearAll({bool silent = false}) {
     _stopTicker();
-    timers.clear();
-    notifyListeners();
+    _timer = null;
+    if (!silent) {
+      notifyListeners();
+    }
   }
 
-  bool get hasActiveTimers =>
-      timers.any((timer) => timer.phase != ActiveTimerPhase.finished);
+  bool get hasActiveTimers => _timer != null && !_timer!.isFinished;
 
   @visibleForTesting
   void tick() {
-    if (timers.isEmpty) {
+    final timer = _timer;
+    if (timer == null) {
       _stopTicker();
       return;
     }
 
-    for (final timer in List<ActiveTimer>.of(timers)) {
-      _advance(timer);
-    }
-
+    _advance(timer);
     _syncTicker();
     notifyListeners();
   }
@@ -192,12 +224,13 @@ class TimerManager extends ChangeNotifier {
           }
         }
         if (timer.remainingTicks <= 0) {
+          _beep();
           if (timer.restTotalTicks > 0) {
             timer.phase = ActiveTimerPhase.resting;
             timer.restRemainingTicks = timer.restTotalTicks;
             timer.restLastBeepSecond = 0;
           } else {
-            timer.phase = ActiveTimerPhase.finished;
+            _advanceToNextRep(timer);
           }
         }
       case ActiveTimerPhase.resting:
@@ -212,14 +245,52 @@ class TimerManager extends ChangeNotifier {
           }
         }
         if (timer.restRemainingTicks <= 0) {
-          timer.phase = ActiveTimerPhase.finished;
           _beep();
+          _advanceToNextRep(timer);
         }
       case ActiveTimerPhase.paused:
       case ActiveTimerPhase.restPaused:
       case ActiveTimerPhase.finished:
         break;
     }
+  }
+
+  void _advanceToNextRep(ActiveTimer timer) {
+    final exercise = timer.exercise;
+    final sets = math.max(1, exercise.sets);
+    final reps = math.max(1, exercise.reps);
+
+    if (timer.currentRep < reps) {
+      timer.currentRep++;
+      _beginWork(timer);
+      return;
+    }
+
+    if (timer.currentSet < sets) {
+      timer.currentSet++;
+      timer.currentRep = 1;
+      _beginWork(timer);
+      return;
+    }
+
+    if (timer.exerciseIndex < timer.exercises.length - 1) {
+      timer.exerciseIndex++;
+      timer.currentSet = 1;
+      timer.currentRep = 1;
+      timer._loadExercise();
+      _beginWork(timer);
+      return;
+    }
+
+    timer.phase = ActiveTimerPhase.finished;
+    timer.remainingTicks = 0;
+    timer.restRemainingTicks = 0;
+  }
+
+  void _beginWork(ActiveTimer timer) {
+    timer.phase = ActiveTimerPhase.running;
+    timer.remainingTicks = timer.totalTicks;
+    timer.lastBeepSecond = 0;
   }
 
   void _ensureTicker() {
@@ -235,27 +306,18 @@ class TimerManager extends ChangeNotifier {
   }
 
   void _syncTicker() {
-    final needsTick = timers.any(
-      (timer) =>
-          timer.phase == ActiveTimerPhase.ready ||
-          timer.phase == ActiveTimerPhase.running ||
-          timer.phase == ActiveTimerPhase.resting,
-    );
+    final timer = _timer;
+    final needsTick =
+        timer != null &&
+        (timer.phase == ActiveTimerPhase.ready ||
+            timer.phase == ActiveTimerPhase.running ||
+            timer.phase == ActiveTimerPhase.resting);
 
     if (needsTick && autoTick) {
       _ensureTicker();
     } else if (!needsTick) {
       _stopTicker();
     }
-  }
-
-  ActiveTimer? _find(String id) {
-    for (final timer in timers) {
-      if (timer.id == id) {
-        return timer;
-      }
-    }
-    return null;
   }
 
   void _beep() {
