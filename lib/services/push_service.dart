@@ -75,22 +75,41 @@ class PushService {
       debugPrint('Notification permission: ${settings.authorizationStatus}');
 
       await messaging.register();
-      final fcmToken = await messaging.onRegistered.first.timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => '',
-      );
-      if (fcmToken.isNotEmpty) {
-        debugPrint(
-          'FCM token received (${fcmToken.length} chars); registering device.',
+      messaging.onRegistered.listen(_register);
+
+      var fcmToken = '';
+      try {
+        fcmToken = await messaging.getToken() ?? '';
+        if (fcmToken.isNotEmpty) {
+          debugPrint('FCM token received (${fcmToken.length} chars).');
+        }
+      } catch (error) {
+        debugPrint('FCM getToken failed: $error');
+      }
+
+      if (fcmToken.isEmpty) {
+        fcmToken = await messaging.onRegistered.first.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {
+            debugPrint('Timed out waiting for FCM registration.');
+            return '';
+          },
         );
-        await _register(fcmToken);
-      } else {
+        if (fcmToken.isNotEmpty) {
+          debugPrint(
+            'FCM token received via onRegistered (${fcmToken.length} chars).',
+          );
+        }
+      }
+
+      if (fcmToken.isEmpty) {
         debugPrint(
           'No FCM token (permission: ${settings.authorizationStatus}). Device not registered for push.',
         );
+      } else {
+        await _register(fcmToken);
+        debugPrint('Device registration request sent.');
       }
-
-      messaging.onRegistered.listen(_register);
 
       FirebaseMessaging.onMessage.listen((message) async {
         debugPrint(
