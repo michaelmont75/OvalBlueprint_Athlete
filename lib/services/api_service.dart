@@ -90,6 +90,67 @@ class ApiService {
     return _getJson('/athlete/auth/user', 'Failed to validate session');
   }
 
+  Future<ApiResult<Map<String, dynamic>>> getEnergySystems() async {
+    try {
+      final response = await _client.get(
+        Uri.parse('${ApiConfig.baseUrl}/athlete/energy-systems'),
+        headers: await _headers(),
+      );
+
+      if (response.statusCode != 200) {
+        await _handleUnauthorized(response.statusCode);
+        return ApiResult.failure(
+          _extractError(response.body) ?? 'Failed to load energy systems',
+          response.statusCode,
+        );
+      }
+
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic>) {
+        return ApiResult.success(body, response.statusCode);
+      }
+      return ApiResult.failure(
+        'Invalid energy systems response',
+        response.statusCode,
+      );
+    } catch (e) {
+      return ApiResult.failure(_networkError(e), 0);
+    }
+  }
+
+  Future<ApiResult<Map<String, dynamic>>> calculateTrainingTime({
+    required double distance,
+    required int energySystemId,
+  }) async {
+    try {
+      final response = await _client.post(
+        Uri.parse('${ApiConfig.baseUrl}/athlete/training-time'),
+        headers: await _headers(),
+        body: jsonEncode({
+          'distance': distance,
+          'energySystemId': energySystemId,
+        }),
+      );
+
+      final decoded = jsonDecode(response.body);
+
+      if (response.statusCode == 200 && decoded is Map) {
+        return ApiResult.success(
+          Map<String, dynamic>.from(decoded),
+          response.statusCode,
+        );
+      }
+
+      await _handleUnauthorized(response.statusCode);
+      return ApiResult.failure(
+        _extractError(response.body) ?? 'Unable to calculate training time',
+        response.statusCode,
+      );
+    } catch (e) {
+      return ApiResult.failure(_networkError(e), 0);
+    }
+  }
+
   Future<ApiResult<List<Map<String, dynamic>>>> getMeets() async {
     try {
       final response = await _client.get(

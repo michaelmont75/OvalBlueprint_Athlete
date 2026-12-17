@@ -117,8 +117,8 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool isAthlete = false;
 
   AuthProvider({AuthService? authService, ApiService? apiService})
-      : _authService = authService ?? AuthService(),
-        _apiService = apiService ?? ApiService() {
+    : _authService = authService ?? AuthService(),
+      _apiService = apiService ?? ApiService() {
     WidgetsBinding.instance.addObserver(this);
     AuthService.sessionExpired.addListener(_onSessionExpired);
     checkAuth();

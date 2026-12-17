@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../services/push_inbox.dart';
 import '../services/push_service.dart';
 import '../widgets/push_inbox_button.dart';
+import '../widgets/training_time_calculator_sheet.dart';
 import 'athlete_create_meet_screen.dart';
 import 'athlete_edit_meet_results_screen.dart';
 import 'athlete_workout_screen.dart';
@@ -20,6 +21,8 @@ class AthleteDashboardScreen extends StatefulWidget {
 class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
   final _apiService = ApiService();
   final _pushService = PushService();
+  final Map<String, bool> _expandedSections = {};
+  final Set<String> _expandedWorkouts = {};
 
   Map<String, dynamic>? _data;
   bool _isLoading = true;
@@ -133,6 +136,15 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     }
   }
 
+  Future<void> _openTrainingTimeCalculator() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const TrainingTimeCalculatorSheet(),
+    );
+  }
+
   Future<void> _loadDashboard() async {
     setState(() {
       _isLoading = true;
@@ -160,6 +172,11 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
       appBar: AppBar(
         title: const Text('OB Athlete'),
         actions: [
+          IconButton(
+            tooltip: 'Training time calculator',
+            icon: const Icon(Icons.calculate_outlined),
+            onPressed: _openTrainingTimeCalculator,
+          ),
           PushInboxButton(onOpen: _openPushEntry),
           IconButton(
             tooltip: 'Refresh',
@@ -192,6 +209,7 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     final results = _list(_data?['results']);
     final plans = _list(_data?['plans']);
     final meets = _list(_data?['meets']);
+    final assignedWorkouts = _assignedWorkouts(plans);
 
     final first = _text(athlete['firstName']);
     final last = _text(athlete['lastName']);
@@ -245,9 +263,22 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
         _section(
           context,
           'Assigned Workouts',
-          plans.isEmpty
+          assignedWorkouts.isEmpty
               ? [_emptyText('No workouts assigned yet.')]
-              : plans.map((plan) => _planCard(context, plan)).toList(),
+              : [
+                  ...assignedWorkouts
+                      .take(5)
+                      .map((entry) => _assignedWorkoutCard(context, entry)),
+                  if (assignedWorkouts.length > 5)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Showing 5 most recently pushed workouts',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                ],
+          collapseKey: 'section:assigned',
         ),
         const SizedBox(height: 16),
         _section(
@@ -261,6 +292,7 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
             icon: const Icon(Icons.add),
             label: const Text('Create Meet'),
           ),
+          collapseKey: 'section:meets',
         ),
         const SizedBox(height: 16),
         _section(
@@ -269,6 +301,7 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
           results.isEmpty
               ? [_emptyText('No competition results yet.')]
               : results.map((result) => _resultTile(context, result)).toList(),
+          collapseKey: 'section:results',
         ),
         const SizedBox(height: 24),
       ],
@@ -339,8 +372,31 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     String title,
     List<Widget> children, {
     Widget? action,
+    String? collapseKey,
+    bool startsExpanded = true,
   }) {
     final theme = Theme.of(context);
+    final expanded = collapseKey == null
+        ? true
+        : (_expandedSections[collapseKey] ?? startsExpanded);
+
+    final titleRow = Row(
+      children: [
+        if (collapseKey != null) ...[
+          Icon(expanded ? Icons.expand_less : Icons.expand_more, size: 20),
+          const SizedBox(width: 4),
+        ],
+        Expanded(
+          child: Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+
     return Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
@@ -353,18 +409,20 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                child: collapseKey == null
+                    ? titleRow
+                    : InkWell(
+                        onTap: () => setState(
+                          () => _expandedSections[collapseKey] = !expanded,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                        child: titleRow,
+                      ),
               ),
               ?action,
             ],
           ),
-          const SizedBox(height: 12),
-          ...children,
+          if (expanded) ...[const SizedBox(height: 12), ...children],
         ],
       ),
     );
@@ -416,46 +474,171 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     );
   }
 
-  Widget _planCard(BuildContext context, Map<String, dynamic> plan) {
-    final workouts = _list(plan['workouts']);
+  List<Map<String, dynamic>> _assignedWorkouts(
+    List<Map<String, dynamic>> plans,
+  ) {
+    final pushed = List<Map<String, dynamic>>.from(plans)
+      ..sort(
+        (a, b) =>
+            _parseDate(_text(b['pushedAt']))
+                .compareTo(_parseDate(_text(a['pushedAt']))),
+      );
+
+    final entries = <Map<String, dynamic>>[];
+    for (final plan in pushed) {
+      for (final workout in _list(plan['workouts'])) {
+        entries.add({'plan': plan, 'workout': workout});
+      }
+    }
+    return entries;
+  }
+
+  DateTime _parseDate(String value) {
+    return DateTime.tryParse(value) ?? DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  Widget _assignedWorkoutCard(
+    BuildContext context,
+    Map<String, dynamic> entry,
+  ) {
+    final plan = _map(entry['plan']);
+    final workout = _map(entry['workout']);
+    final theme = Theme.of(context);
+    final key = '${plan['id']}:${workout['id']}';
+    final expanded = _expandedWorkouts.contains(key);
+    final exercises = _list(workout['exercises']);
     final eventName = _text(plan['eventName'], fallback: 'Training');
     final week = _text(plan['seasonWeek']);
+    final pushed = _parseDate(_text(plan['pushedAt']));
+    final pushedLabel = _text(plan['pushedAt']).isNotEmpty
+        ? 'Pushed ${pushed.year.toString().padLeft(4, '0')}-${pushed.month.toString().padLeft(2, '0')}-${pushed.day.toString().padLeft(2, '0')}'
+        : '';
+    final subtitle = [
+      eventName,
+      if (week.isNotEmpty) 'Week $week',
+      if (pushedLabel.isNotEmpty) pushedLabel,
+    ].where((part) => part.isNotEmpty).join(' · ');
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.dividerColor.withAlpha(80)),
+        borderRadius: BorderRadius.circular(12),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(eventName, style: const TextStyle(fontWeight: FontWeight.bold)),
-          if (week.isNotEmpty)
-            Text('Week $week', style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 8),
-          ...workouts.map(
-            (workout) => Material(
-              type: MaterialType.transparency,
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.fitness_center),
-                title: Text(_text(workout['name'], fallback: 'Workout')),
-                subtitle: Text(_workoutSummary(workout)),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        AthleteWorkoutScreen(plan: plan, workout: workout),
+          InkWell(
+            onTap: () => setState(() {
+              if (!_expandedWorkouts.remove(key)) {
+                _expandedWorkouts.add(key);
+              }
+            }),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  const Icon(Icons.fitness_center),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _text(workout['name'], fallback: 'Workout'),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(subtitle, style: theme.textTheme.bodySmall),
+                      ],
+                    ),
                   ),
-                ),
+                  Icon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                  ),
+                ],
               ),
             ),
           ),
+          if (expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Divider(height: 1),
+                  const SizedBox(height: 8),
+                  if (exercises.isEmpty)
+                    Text(
+                      'No exercises listed.',
+                      style: theme.textTheme.bodySmall,
+                    )
+                  else
+                    ...exercises.map(
+                      (exercise) => _workoutExerciseRow(context, exercise),
+                    ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Open Workout'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => AthleteWorkoutScreen(
+                            plan: plan,
+                            workout: workout,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  Widget _workoutExerciseRow(
+    BuildContext context,
+    Map<String, dynamic> exercise,
+  ) {
+    final theme = Theme.of(context);
+    final name = _text(exercise['name'], fallback: 'Exercise');
+    final sets = _text(exercise['sets']);
+    final reps = _text(exercise['reps']);
+    final target = _clock(_number(exercise['targetTime']));
+    final rest = _number(exercise['restMinutes']);
+    final details = [
+      if (sets.isNotEmpty && reps.isNotEmpty) '$sets × $reps',
+      if (target.isNotEmpty) 'target $target',
+      if (rest != null) 'rest ${_formatRest(rest)}',
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          const Icon(Icons.circle, size: 6, color: Colors.grey),
+          const SizedBox(width: 8),
+          Expanded(child: Text(name)),
+          if (details.isNotEmpty)
+            Text(details, style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
+  String _formatRest(double minutes) {
+    return minutes == minutes.round()
+        ? '${minutes.round()} min'
+        : '${minutes.toStringAsFixed(1)} min';
   }
 
   Widget _meetCard(BuildContext context, Map<String, dynamic> meet) {
@@ -593,24 +776,6 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
         ),
       ),
     );
-  }
-
-  String _workoutSummary(Map<String, dynamic> workout) {
-    final exercises = _list(workout['exercises']);
-    if (exercises.isEmpty) {
-      return _text(workout['scheduledDate']);
-    }
-    final first = exercises.first;
-    final target = _clock(_number(first['targetTime']));
-    final rest = _number(first['restMinutes']);
-    final parts = [
-      if (_text(workout['scheduledDate']).isNotEmpty)
-        _text(workout['scheduledDate']),
-      if (target.isNotEmpty) 'Target $target',
-      if (rest != null)
-        'Rest ${rest.toStringAsFixed(rest == rest.round() ? 0 : 1)} min',
-    ];
-    return parts.join(' • ');
   }
 
   String _resultValue(Map<String, dynamic> result) {

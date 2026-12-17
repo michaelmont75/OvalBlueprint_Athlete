@@ -19,7 +19,7 @@ class AuthService {
   final FlutterSecureStorage _storage;
 
   AuthService({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   /// Retrieve the stored auth token, if any.
   Future<String?> getToken() async {

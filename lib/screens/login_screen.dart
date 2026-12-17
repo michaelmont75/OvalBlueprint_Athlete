@@ -64,9 +64,8 @@ class _LoginScreenState extends State<LoginScreen> {
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open $url')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not open $url')));
       }
     }
   }
@@ -186,8 +185,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             ? const SizedBox(
                                 width: 22,
                                 height: 22,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Text('Sign In'),
                       ),
@@ -196,17 +196,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       onPressed: _isLoading
                           ? null
                           : () => _open(
-                                'https://ovalblueprint.com/forgot-password',
-                              ),
+                              'https://ovalblueprint.com/forgot-password',
+                            ),
                       child: const Text('Forgot password?'),
                     ),
                     Wrap(
                       alignment: WrapAlignment.center,
                       children: [
                         TextButton(
-                          onPressed: () => _open(
-                            'https://ovalblueprint.com/privacy-policy',
-                          ),
+                          onPressed: () =>
+                              _open('https://ovalblueprint.com/privacy-policy'),
                           child: const Text('Privacy Policy'),
                         ),
                         TextButton(
