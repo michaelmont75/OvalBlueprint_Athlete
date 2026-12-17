@@ -74,8 +74,12 @@ class PushService {
       );
       debugPrint('Notification permission: ${settings.authorizationStatus}');
 
-      await messaging.register();
-      messaging.onRegistered.listen(_register);
+      try {
+        await messaging.register();
+        messaging.onRegistered.listen(_register);
+      } catch (error) {
+        debugPrint('FCM register() failed (continuing with getToken): $error');
+      }
 
       var fcmToken = '';
       try {
