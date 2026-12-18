@@ -353,9 +353,9 @@ class _TrainingTimeCalculatorSheetState
     final target = _text(event['targetDisplay']);
     final suffix = week != null && week > 0 ? 'W$week' : 'Goal';
     if (target.isNotEmpty) {
-      return '$suffix - $target';
+      return '$title · $suffix - $target';
     }
-    return '$suffix - $title';
+    return '$title · $suffix';
   }
 
   String _formatPercent(Object? energySystem) {
