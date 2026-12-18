@@ -161,7 +161,8 @@ class ApiService {
 
   Future<ApiResult<Map<String, dynamic>>> calculateTrainingTime({
     required double distance,
-    required int energySystemId,
+    int? energySystemId,
+    double? intensityPercent,
     int? eventId,
   }) async {
     try {
@@ -170,8 +171,9 @@ class ApiService {
         headers: await _headers(),
         body: jsonEncode({
           'distance': distance,
-          'energySystemId': energySystemId,
-          if (eventId != null) ...{'eventId': eventId},
+          'energySystemId': ?energySystemId,
+          'intensityPercent': ?intensityPercent,
+          'eventId': ?eventId,
         }),
       );
 

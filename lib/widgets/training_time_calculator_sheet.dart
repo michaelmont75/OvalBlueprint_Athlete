@@ -13,12 +13,14 @@ class TrainingTimeCalculatorSheet extends StatefulWidget {
 class _TrainingTimeCalculatorSheetState
     extends State<TrainingTimeCalculatorSheet> {
   final _distanceController = TextEditingController();
+  final _percentController = TextEditingController();
   final _apiService = ApiService();
 
   List<Map<String, dynamic>> _energySystems = const [];
   List<Map<String, dynamic>> _goalEvents = const [];
   int? _selectedEnergySystemId;
   int? _selectedEventId;
+  bool _useManualPercent = false;
   bool _loading = true;
   bool _calculating = false;
   String? _error;
@@ -33,6 +35,7 @@ class _TrainingTimeCalculatorSheetState
   @override
   void dispose() {
     _distanceController.dispose();
+    _percentController.dispose();
     super.dispose();
   }
 
@@ -81,10 +84,21 @@ class _TrainingTimeCalculatorSheetState
       setState(() => _error = 'Enter a distance in meters greater than 0.');
       return;
     }
-    final systemId = _selectedEnergySystemId;
-    if (systemId == null) {
-      setState(() => _error = 'Select an energy system.');
-      return;
+    int? systemId;
+    double? manualPercent;
+    if (_useManualPercent) {
+      final percent = double.tryParse(_percentController.text.trim());
+      if (percent == null || percent < 1 || percent > 200) {
+        setState(() => _error = 'Enter a percentage between 1 and 200.');
+        return;
+      }
+      manualPercent = percent;
+    } else {
+      systemId = _selectedEnergySystemId;
+      if (systemId == null) {
+        setState(() => _error = 'Select an energy system.');
+        return;
+      }
     }
     final eventId = _selectedEventId;
     if (eventId == null) {
@@ -100,6 +114,7 @@ class _TrainingTimeCalculatorSheetState
     final result = await _apiService.calculateTrainingTime(
       distance: distance,
       energySystemId: systemId,
+      intensityPercent: manualPercent,
       eventId: eventId,
     );
 
@@ -203,26 +218,71 @@ class _TrainingTimeCalculatorSheetState
                   ),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  initialValue: _selectedEnergySystemId,
-                  decoration: const InputDecoration(
-                    labelText: 'Energy system',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final system in _energySystems)
-                      DropdownMenuItem<int>(
-                        value: _int(system['id']),
-                        child: Text(_systemLabel(system)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Text('Energy System'),
+                        selected: !_useManualPercent,
+                        onSelected: _calculating
+                            ? null
+                            : (selected) {
+                                if (selected) {
+                                  setState(() => _useManualPercent = false);
+                                }
+                              },
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Text('Manual %'),
+                        selected: _useManualPercent,
+                        onSelected: _calculating
+                            ? null
+                            : (selected) {
+                                if (selected) {
+                                  setState(() => _useManualPercent = true);
+                                }
+                              },
+                      ),
+                    ),
                   ],
-                  onChanged: _calculating
-                      ? null
-                      : (value) => setState(() {
-                          _selectedEnergySystemId = value;
-                          _result = null;
-                        }),
                 ),
+                const SizedBox(height: 12),
+                if (!_useManualPercent)
+                  DropdownButtonFormField<int>(
+                    initialValue: _selectedEnergySystemId,
+                    decoration: const InputDecoration(
+                      labelText: 'Energy system',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final system in _energySystems)
+                        DropdownMenuItem<int>(
+                          value: _int(system['id']),
+                          child: Text(_systemLabel(system)),
+                        ),
+                    ],
+                    onChanged: _calculating
+                        ? null
+                        : (value) => setState(() {
+                            _selectedEnergySystemId = value;
+                            _result = null;
+                          }),
+                  )
+                else
+                  TextField(
+                    controller: _percentController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Effort (%)',
+                      hintText: 'e.g. 80',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
               ],
               if (_error != null) ...[
                 const SizedBox(height: 12),
@@ -291,11 +351,11 @@ class _TrainingTimeCalculatorSheetState
     final title = _text(event['eventName'], fallback: 'Event');
     final week = _int(event['weekNumber']);
     final target = _text(event['targetDisplay']);
-    final suffix = StringBuffer('Week $week');
+    final suffix = week != null && week > 0 ? 'W$week' : 'Goal';
     if (target.isNotEmpty) {
-      suffix.write(' · target $target');
+      return '$suffix - $target';
     }
-    return '$title · $suffix';
+    return '$suffix - $title';
   }
 
   String _formatPercent(Object? energySystem) {

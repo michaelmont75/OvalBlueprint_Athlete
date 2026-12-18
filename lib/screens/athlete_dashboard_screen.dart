@@ -209,6 +209,7 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
     final results = _list(_data?['results']);
     final plans = _list(_data?['plans']);
     final meets = _list(_data?['meets']);
+    final unmetGoals = _list(_data?['unmetWeeklyGoals']);
     final assignedWorkouts = _assignedWorkouts(plans);
 
     final first = _text(athlete['firstName']);
@@ -258,6 +259,17 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
           goals.isEmpty
               ? [_emptyText('No training goals assigned yet.')]
               : goals.map((goal) => _goalTile(context, goal)).toList(),
+        ),
+        const SizedBox(height: 16),
+        _section(
+          context,
+          'Unmet Weekly Goals',
+          unmetGoals.isEmpty
+              ? [_emptyText('All weekly goals satisfied so far.')]
+              : unmetGoals
+                    .map((goal) => _unmetGoalTile(context, goal))
+                    .toList(),
+          collapseKey: 'section:unmet',
         ),
         const SizedBox(height: 16),
         _section(
@@ -435,6 +447,42 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
         children: [
           Expanded(child: Text(label)),
           Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  Widget _unmetGoalTile(BuildContext context, Map<String, dynamic> goal) {
+    final theme = Theme.of(context);
+    final week = _text(goal['weekNumber']);
+    final target = _text(goal['targetDisplay']);
+    final season = _text(goal['seasonName']);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          const Icon(Icons.flag_outlined, size: 20, color: Colors.orange),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _text(goal['eventName'], fallback: 'Event'),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (season.isNotEmpty)
+                  Text(season, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          Text(
+            'W$week - $target',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ],
       ),
     );
