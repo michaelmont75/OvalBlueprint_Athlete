@@ -180,6 +180,7 @@ class _TrainingTimeCalculatorSheetState
               else ...[
                 DropdownButtonFormField<int>(
                   initialValue: _selectedEventId,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Goal event',
                     border: OutlineInputBorder(),
@@ -188,7 +189,11 @@ class _TrainingTimeCalculatorSheetState
                     for (final event in _goalEvents)
                       DropdownMenuItem<int>(
                         value: _int(event['eventId']),
-                        child: Text(_goalEventLabel(event)),
+                        child: Text(
+                          _goalEventLabel(event),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                   onChanged: _calculating
@@ -253,6 +258,7 @@ class _TrainingTimeCalculatorSheetState
                 if (!_useManualPercent)
                   DropdownButtonFormField<int>(
                     initialValue: _selectedEnergySystemId,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Energy system',
                       border: OutlineInputBorder(),
@@ -261,7 +267,11 @@ class _TrainingTimeCalculatorSheetState
                       for (final system in _energySystems)
                         DropdownMenuItem<int>(
                           value: _int(system['id']),
-                          child: Text(_systemLabel(system)),
+                          child: Text(
+                            _systemLabel(system),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                     ],
                     onChanged: _calculating
