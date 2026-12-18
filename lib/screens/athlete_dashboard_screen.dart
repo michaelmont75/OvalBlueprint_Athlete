@@ -672,6 +672,26 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
+              if (_text(result?['status']) == 'pending')
+                Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade100,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'Pending',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.amber.shade900,
+                    ),
+                  ),
+                ),
               Text(
                 result == null ? '—' : _resultValue(result),
                 style: const TextStyle(fontWeight: FontWeight.w600),
