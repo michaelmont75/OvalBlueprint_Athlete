@@ -263,6 +263,13 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
         const SizedBox(height: 16),
         _section(
           context,
+          'Weekly Progression',
+          _progressionCharts(context, goals, results),
+          collapseKey: 'section:progression',
+        ),
+        const SizedBox(height: 16),
+        _section(
+          context,
           'Unmet Weekly Goals',
           unmetGoals.isEmpty
               ? [_emptyText('All weekly goals satisfied so far.')]
@@ -518,6 +525,162 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  List<Widget> _progressionCharts(
+    BuildContext context,
+    List<Map<String, dynamic>> goals,
+    List<Map<String, dynamic>> results,
+  ) {
+    final validResults = results.where((result) {
+      final status = _text(result['status']);
+      return status.isEmpty || status == 'valid';
+    }).toList();
+
+    final charts = <Widget>[];
+    for (final goal in goals) {
+      final progression = _list(goal['progression']);
+      if (progression.length < 2) {
+        continue;
+      }
+      final eventId = _text(goal['eventId']);
+      final eventResults = validResults
+          .where((result) => _text(result['eventId']) == eventId)
+          .where((result) => _text(result['meetDate']).isNotEmpty)
+          .toList();
+
+      final startDate = _text(goal['startDate']);
+      final endDate = _text(goal['endDate']);
+      final start = DateTime.tryParse(startDate);
+      final end = DateTime.tryParse(endDate);
+      final spanMs = (start != null && end != null && end.isAfter(start))
+          ? end.difference(start).inMilliseconds
+          : null;
+
+      final targetValues = progression
+          .map((week) => _number(week['target']) ?? 0.0)
+          .toList();
+
+      final actualPoints = <_ChartPoint>[];
+      for (final result in eventResults) {
+        final value = _number(result['value']);
+        final date = DateTime.tryParse(_text(result['meetDate']));
+        if (value == null || date == null || spanMs == null) {
+          continue;
+        }
+        final fraction =
+            date.difference(start!).inMilliseconds / spanMs.toDouble();
+        if (fraction < 0 || fraction > 1) {
+          continue;
+        }
+        actualPoints.add(
+          _ChartPoint(fraction * (targetValues.length - 1), value),
+        );
+      }
+
+      charts.add(
+        _progressionChartCard(context, goal, targetValues, actualPoints),
+      );
+    }
+
+    if (charts.isEmpty) {
+      return [
+        _emptyText('No goals with a season attached to track progression yet.'),
+      ];
+    }
+
+    return charts;
+  }
+
+  Widget _progressionChartCard(
+    BuildContext context,
+    Map<String, dynamic> goal,
+    List<double> targetValues,
+    List<_ChartPoint> actualPoints,
+  ) {
+    final theme = Theme.of(context);
+    final eventName = _text(goal['eventName'], fallback: 'Event');
+    final seasonName = _text(goal['seasonName']);
+    final allValues = [...targetValues, ...actualPoints.map((p) => p.y)];
+    var minY = allValues.reduce((a, b) => a < b ? a : b);
+    var maxY = allValues.reduce((a, b) => a > b ? a : b);
+
+    if ((maxY - minY).abs() < 0.001) {
+      maxY += 1;
+      minY -= 1;
+    }
+
+    final midY = minY + (maxY - minY) / 2;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          border: Border.all(color: theme.dividerColor.withAlpha(80)),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              seasonName.isEmpty ? eventName : '$eventName · $seasonName',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 52,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(_clock(maxY), style: theme.textTheme.bodySmall),
+                      Text(_clock(midY), style: theme.textTheme.bodySmall),
+                      Text(_clock(minY), style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AspectRatio(
+                    aspectRatio: 2.1,
+                    child: CustomPaint(
+                      painter: _GoalChartPainter(
+                        targets: targetValues,
+                        actuals: actualPoints,
+                        minY: minY,
+                        maxY: maxY,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(
+                  Icons.show_chart,
+                  size: 14,
+                  color: Color(0xFF3B82F6),
+                ),
+                const SizedBox(width: 4),
+                Text('Target', style: theme.textTheme.bodySmall),
+                const SizedBox(width: 12),
+                const Icon(Icons.circle, size: 10, color: Color(0xFFF97316)),
+                const SizedBox(width: 4),
+                Text('Meet results', style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -921,5 +1084,108 @@ class _ErrorState extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _ChartPoint {
+  const _ChartPoint(this.x, this.y);
+  final double x;
+  final double y;
+}
+
+class _GoalChartPainter extends CustomPainter {
+  const _GoalChartPainter({
+    required this.targets,
+    required this.actuals,
+    required this.minY,
+    required this.maxY,
+  });
+
+  final List<double> targets;
+  final List<_ChartPoint> actuals;
+  final double minY;
+  final double maxY;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final span = (maxY - minY).abs() < 0.001 ? 1.0 : maxY - minY;
+    final grid = Paint()
+      ..color = const Color(0xFFE5E7EB)
+      ..strokeWidth = 1;
+
+    for (final fraction in [0.0, 0.5, 1.0]) {
+      final y = size.height - fraction * size.height;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+
+    double xAt(int index) {
+      if (targets.length < 2) {
+        return size.width / 2;
+      }
+      return (index / (targets.length - 1)) * size.width;
+    }
+
+    double actualXAt(double x) {
+      if (targets.length < 2) {
+        return size.width / 2;
+      }
+      return (x / (targets.length - 1)) * size.width;
+    }
+
+    double yAt(double value) =>
+        size.height - ((value - minY) / span) * size.height;
+
+    final targetPath = Path();
+    for (var index = 0; index < targets.length; index++) {
+      final offset = Offset(xAt(index), yAt(targets[index]));
+      if (index == 0) {
+        targetPath.moveTo(offset.dx, offset.dy);
+      } else {
+        targetPath.lineTo(offset.dx, offset.dy);
+      }
+    }
+    canvas.drawPath(
+      targetPath,
+      Paint()
+        ..color = const Color(0xFF3B82F6)
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round,
+    );
+
+    if (actuals.isNotEmpty) {
+      final sorted = [...actuals]..sort((a, b) => a.x.compareTo(b.x));
+      final actualPath = Path();
+      for (var index = 0; index < sorted.length; index++) {
+        final offset = Offset(actualXAt(sorted[index].x), yAt(sorted[index].y));
+        if (index == 0) {
+          actualPath.moveTo(offset.dx, offset.dy);
+        } else {
+          actualPath.lineTo(offset.dx, offset.dy);
+        }
+      }
+      canvas.drawPath(
+        actualPath,
+        Paint()
+          ..color = const Color(0xFFF97316)
+          ..strokeWidth = 2
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round,
+      );
+      final dot = Paint()..color = const Color(0xFFF97316);
+      for (final point in sorted) {
+        canvas.drawCircle(Offset(actualXAt(point.x), yAt(point.y)), 3.5, dot);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GoalChartPainter oldDelegate) {
+    return oldDelegate.targets != targets ||
+        oldDelegate.actuals != actuals ||
+        oldDelegate.minY != minY ||
+        oldDelegate.maxY != maxY;
   }
 }
