@@ -118,9 +118,51 @@ class ApiService {
     }
   }
 
+  Future<ApiResult<List<Map<String, dynamic>>>> getGoalEvents() async {
+    try {
+      final response = await _client.get(
+        Uri.parse('${ApiConfig.baseUrl}/athlete/goal-events'),
+        headers: await _headers(),
+      );
+
+      if (response.statusCode != 200) {
+        await _handleUnauthorized(response.statusCode);
+        return ApiResult.failure(
+          _extractError(response.body) ?? 'Failed to load goal events',
+          response.statusCode,
+        );
+      }
+
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic>) {
+        final raw = body['goalEvents'];
+        if (raw is List) {
+          return ApiResult.success(
+            raw
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList(),
+            response.statusCode,
+          );
+        }
+        return ApiResult.failure(
+          'Invalid goal events response',
+          response.statusCode,
+        );
+      }
+      return ApiResult.failure(
+        'Invalid goal events response',
+        response.statusCode,
+      );
+    } catch (e) {
+      return ApiResult.failure(_networkError(e), 0);
+    }
+  }
+
   Future<ApiResult<Map<String, dynamic>>> calculateTrainingTime({
     required double distance,
     required int energySystemId,
+    int? eventId,
   }) async {
     try {
       final response = await _client.post(
@@ -129,6 +171,7 @@ class ApiService {
         body: jsonEncode({
           'distance': distance,
           'energySystemId': energySystemId,
+          if (eventId != null) ...{'eventId': eventId},
         }),
       );
 

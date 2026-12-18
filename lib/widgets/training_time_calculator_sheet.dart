@@ -16,8 +16,10 @@ class _TrainingTimeCalculatorSheetState
   final _apiService = ApiService();
 
   List<Map<String, dynamic>> _energySystems = const [];
+  List<Map<String, dynamic>> _goalEvents = const [];
   int? _selectedEnergySystemId;
-  bool _loadingSystems = true;
+  int? _selectedEventId;
+  bool _loading = true;
   bool _calculating = false;
   String? _error;
   Map<String, dynamic>? _result;
@@ -25,7 +27,7 @@ class _TrainingTimeCalculatorSheetState
   @override
   void initState() {
     super.initState();
-    _loadEnergySystems();
+    _loadOptions();
   }
 
   @override
@@ -34,27 +36,41 @@ class _TrainingTimeCalculatorSheetState
     super.dispose();
   }
 
-  Future<void> _loadEnergySystems() async {
-    final result = await _apiService.getEnergySystems();
+  Future<void> _loadOptions() async {
+    final systemsResult = await _apiService.getEnergySystems();
+    if (!mounted) {
+      return;
+    }
+    final goalEventsResult = await _apiService.getGoalEvents();
     if (!mounted) {
       return;
     }
 
+    final systems = systemsResult.data;
+    final rawSystems = systems?['energySystems'];
+    _energySystems = rawSystems is List
+        ? rawSystems
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList()
+        : [];
+    if (_energySystems.isNotEmpty) {
+      _selectedEnergySystemId = _int(_energySystems.first['id']);
+    }
+
+    _goalEvents = goalEventsResult.isSuccess && goalEventsResult.data != null
+        ? goalEventsResult.data!
+        : [];
+    if (_goalEvents.isNotEmpty) {
+      _selectedEventId = _int(_goalEvents.first['eventId']);
+    }
+
     setState(() {
-      _loadingSystems = false;
-      if (result.isSuccess) {
-        final raw = result.data?['energySystems'];
-        _energySystems = raw is List
-            ? raw
-                  .whereType<Map>()
-                  .map((item) => Map<String, dynamic>.from(item))
-                  .toList()
-            : [];
-        if (_energySystems.isNotEmpty) {
-          _selectedEnergySystemId = _int(_energySystems.first['id']);
-        }
-      } else {
-        _error = result.error ?? 'Unable to load energy systems.';
+      _loading = false;
+      if (!systemsResult.isSuccess) {
+        _error = systemsResult.error ?? 'Unable to load energy systems.';
+      } else if (!goalEventsResult.isSuccess) {
+        _error = goalEventsResult.error ?? 'Unable to load goal events.';
       }
     });
   }
@@ -70,6 +86,11 @@ class _TrainingTimeCalculatorSheetState
       setState(() => _error = 'Select an energy system.');
       return;
     }
+    final eventId = _selectedEventId;
+    if (eventId == null) {
+      setState(() => _error = 'Select an event with an incomplete goal.');
+      return;
+    }
 
     setState(() {
       _calculating = true;
@@ -79,6 +100,7 @@ class _TrainingTimeCalculatorSheetState
     final result = await _apiService.calculateTrainingTime(
       distance: distance,
       energySystemId: systemId,
+      eventId: eventId,
     );
 
     if (!mounted) {
@@ -98,7 +120,6 @@ class _TrainingTimeCalculatorSheetState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final energySystems = _energySystems;
 
     return SafeArea(
       child: Padding(
@@ -132,28 +153,56 @@ class _TrainingTimeCalculatorSheetState
               ),
               const SizedBox(height: 4),
               Text(
-                'Uses your earliest incomplete weekly goal as the reference and scales it to the distance and energy system you choose.',
+                'Uses the earliest incomplete weekly goal for the event you choose, scaled to the distance and energy system.',
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 16),
-              TextField(
-                controller: _distanceController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Distance (meters)',
-                  hintText: 'e.g. 1200',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (_loadingSystems)
+              if (_loading)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Center(child: CircularProgressIndicator()),
                 )
-              else
+              else ...[
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedEventId,
+                  decoration: const InputDecoration(
+                    labelText: 'Goal event',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final event in _goalEvents)
+                      DropdownMenuItem<int>(
+                        value: _int(event['eventId']),
+                        child: Text(_goalEventLabel(event)),
+                      ),
+                  ],
+                  onChanged: _calculating
+                      ? null
+                      : (value) => setState(() {
+                          _selectedEventId = value;
+                          _result = null;
+                        }),
+                ),
+                if (_goalEvents.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'No events with incomplete weekly goals are available yet.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _distanceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Distance (meters)',
+                    hintText: 'e.g. 1200',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
                   initialValue: _selectedEnergySystemId,
                   decoration: const InputDecoration(
@@ -161,7 +210,7 @@ class _TrainingTimeCalculatorSheetState
                     border: OutlineInputBorder(),
                   ),
                   items: [
-                    for (final system in energySystems)
+                    for (final system in _energySystems)
                       DropdownMenuItem<int>(
                         value: _int(system['id']),
                         child: Text(_systemLabel(system)),
@@ -174,6 +223,7 @@ class _TrainingTimeCalculatorSheetState
                           _result = null;
                         }),
                 ),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
@@ -182,7 +232,7 @@ class _TrainingTimeCalculatorSheetState
               FilledButton.icon(
                 onPressed: _calculating ? null : _calculate,
                 icon: const Icon(Icons.speed),
-                label: Text(_calculating ? 'Calculating…' : 'Generate time'),
+                label: Text(_calculating ? 'Calculating...' : 'Generate time'),
               ),
               const SizedBox(height: 16),
               if (_result != null)
@@ -235,6 +285,17 @@ class _TrainingTimeCalculatorSheetState
       return title;
     }
     return '$title (${percent == percent.roundToDouble() ? percent.toInt() : percent.toStringAsFixed(1)}%)';
+  }
+
+  String _goalEventLabel(Map<String, dynamic> event) {
+    final title = _text(event['eventName'], fallback: 'Event');
+    final week = _int(event['weekNumber']);
+    final target = _text(event['targetDisplay']);
+    final suffix = StringBuffer('Week $week');
+    if (target.isNotEmpty) {
+      suffix.write(' · target $target');
+    }
+    return '$title · $suffix';
   }
 
   String _formatPercent(Object? energySystem) {
