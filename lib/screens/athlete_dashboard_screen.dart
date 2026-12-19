@@ -571,10 +571,10 @@ class _AthleteDashboardScreenState extends State<AthleteDashboardScreen> {
           continue;
         }
         final fraction =
-            date.difference(start!).inMilliseconds / spanMs.toDouble();
-        if (fraction < 0 || fraction > 1) {
-          continue;
-        }
+            (date.difference(start!).inMilliseconds / spanMs.toDouble()).clamp(
+              0.0,
+              1.0,
+            );
         actualPoints.add(
           _ChartPoint(fraction * (targetValues.length - 1), value),
         );
